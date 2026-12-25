@@ -1,6 +1,6 @@
 # MacRunner
 
-Lets a Claude Code session on one computer send work to another: push a project folder to a Mac, run commands and
+Lets a Claude Code or Codex session on one computer send work to another: push a project folder to a Mac, run commands and
 long builds there, hand a development task to Claude Code on the Mac, and pull the results back. No SSH and no
 session to start by hand on the Mac.
 
@@ -9,9 +9,12 @@ It has two parts.
 | Part | Runs on | What it is |
 |---|---|---|
 | `MacRunner.Agent` | the Mac (also Windows or Linux) | A small HTTPS service that runs commands inside workspace folders |
-| `MacRunner.Mcp` | the PC | An MCP server that gives Claude Code the tools below |
+| `MacRunner.Mcp` | the PC | An MCP server that gives Claude Code or Codex the tools below |
 
-## Tools Claude gets
+## Tools
+
+They are the same in Claude Code and Codex. Where this page says Claude, Codex works too, except for `delegate_task`,
+which always runs Claude Code on the host.
 
 | Tool | Use |
 |---|---|
@@ -95,6 +98,20 @@ powershell -ExecutionPolicy Bypass -File .\install-mcp.ps1
 It installs to `%USERPROFILE%\MacRunner` and adds the server to Claude Code, replacing an earlier `macrunner` entry.
 `-NoRegister` leaves Claude Code's settings alone and `-Uninstall` removes it again.
 
+**For Codex**, run the same installer (it does not need Claude Code), then add this to
+`%USERPROFILE%\.codex\config.toml` with your own user name in the path, and start a new session:
+
+```toml
+[mcp_servers.macrunner]
+command = 'C:\Users\<you>\MacRunner\MacRunner.Mcp.exe'
+startup_timeout_sec = 20
+tool_timeout_sec = 180
+```
+
+Keep the longer tool timeout: `run_command` and `push_folder` can take more than a minute. Claude Code and Codex on
+the same Windows account share the saved Macs, so step 3 is done once for both. To uninstall, also delete that
+section.
+
 ### 3. Connect the two
 
 On the PC, with the fingerprint the Mac printed:
@@ -109,7 +126,7 @@ It prints the command to run on the Mac, which allows this PC:
 ~/MacRunner/MacRunner.Agent allow <pc fingerprint> <pc name>
 ```
 
-New Claude Code sessions then have the tools. Ask Claude to "list hosts" to check.
+New Claude Code or Codex sessions then have the tools. Ask Claude to "list hosts" to check.
 
 ### More than one Mac
 
