@@ -17,6 +17,13 @@ public sealed class AgentOptions
     public string ClaudeCommand { get; set; } = "claude -p --permission-mode acceptEdits --allowedTools \"Bash,Read,Edit,Write,Glob,Grep\"";
     public int MaxRunningJobs { get; set; } = 3;
     /// <summary>
+    /// Folder for the project backups other computers send here. Empty means a folder beside the workspace root,
+    /// named after it with "-backups" added, so backups land on the same disk as the workspaces.
+    /// </summary>
+    public string BackupRoot { get; set; } = "";
+    /// <summary>How many backups of each project to keep; a new one beyond that deletes the oldest. Zero keeps them all.</summary>
+    public int BackupsKept { get; set; } = 5;
+    /// <summary>
     /// What callers may do on App Store Connect with the key kept here, as a comma-separated list. "GET" alone makes
     /// it read-only; add DELETE to let them remove things such as certificates, profiles and testers.
     /// </summary>
@@ -30,4 +37,8 @@ public sealed class AgentOptions
     public string ResolveWorkspaceRoot() => WorkspaceRoot.Length > 0
         ? Path.GetFullPath(WorkspaceRoot)
         : Path.Combine(ResolveDataPath(), "workspaces");
+
+    public string ResolveBackupRoot() => BackupRoot.Length > 0
+        ? Path.GetFullPath(BackupRoot)
+        : ResolveWorkspaceRoot().TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + "-backups";
 }

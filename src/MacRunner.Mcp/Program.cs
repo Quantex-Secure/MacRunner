@@ -20,7 +20,7 @@ var builder = Host.CreateApplicationBuilder(args);
 // Standard output carries the protocol, so every log line goes to standard error.
 builder.Logging.AddConsole(console => console.LogToStandardErrorThreshold = LogLevel.Trace);
 builder.Services.AddSingleton(new HostStore());
-builder.Services.AddMcpServer().WithStdioServerTransport().WithTools<RunnerTools>().WithTools<XcodeTools>().WithTools<AppStoreConnectTools>();
+builder.Services.AddMcpServer().WithStdioServerTransport().WithTools<RunnerTools>().WithTools<XcodeTools>().WithTools<AppStoreConnectTools>().WithTools<BackupTools>();
 await builder.Build().RunAsync();
 return 0;
 

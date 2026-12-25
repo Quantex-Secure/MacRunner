@@ -50,7 +50,8 @@ public sealed class RunnerTools(HostStore hosts)
                 var info = await hosts.Client(host.Name).InfoAsync(limit.Token);
                 string key = string.IsNullOrEmpty(info.AppStoreConnectKeyId) ? "no App Store Connect key" : "App Store Connect key " + info.AppStoreConnectKeyId
                     + (string.IsNullOrEmpty(info.AppStoreConnectIssuerId) ? "" : ", issuer " + info.AppStoreConnectIssuerId);
-                return $"{host.Name}: online, {info.Machine}, {info.System}, workspaces in {info.WorkspaceRoot}, {key}";
+                string backups = string.IsNullOrEmpty(info.BackupRoot) ? "" : $", backups in {info.BackupRoot}";
+                return $"{host.Name}: online, {info.Machine}, {info.System}, workspaces in {info.WorkspaceRoot}{backups}, {key}";
             }
             catch (RunnerException e) { return $"{host.Name}: NOT AVAILABLE. {e.Message}"; }
             catch (OperationCanceledException) { return $"{host.Name}: NOT AVAILABLE. No answer from {host.Url}."; }

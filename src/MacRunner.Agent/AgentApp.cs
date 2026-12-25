@@ -11,6 +11,8 @@ public static class AgentApp
     // Room for a whole project folder in one upload.
     private const long MaxUploadBytes = 1024L * 1024 * 1024;
     private const int MaxConnections = 20;
+    // A backup carries a project's whole history, so it may be far larger than a working copy.
+    private const long MaxBackupBytes = 50L * 1024 * 1024 * 1024;
 
     internal static WebApplicationBuilder CreateBuilder(string[] args) =>
         WebApplication.CreateBuilder(new WebApplicationOptions { Args = args, ContentRootPath = AppContext.BaseDirectory });
@@ -28,6 +30,7 @@ public static class AgentApp
         var certificate = LocalIdentity.LoadOrCreate(dataPath, "agent", "MacRunner agent " + Environment.MachineName, forServer: true);
         var workspaces = new Workspaces(options.ResolveWorkspaceRoot());
         var access = new AccessList(dataPath);
+        var backups = new Backups(options.ResolveBackupRoot(), options.BackupsKept);
 
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
@@ -46,6 +49,7 @@ public static class AgentApp
         builder.Services.AddSingleton(options);
         builder.Services.AddSingleton(workspaces);
         builder.Services.AddSingleton(access);
+        builder.Services.AddSingleton(backups);
         var appStoreConnectKeys = new AppStoreConnectKeyStore(dataPath);
         builder.Services.AddSingleton(appStoreConnectKeys);
         builder.Services.AddSingleton<AppStoreConnectApi>();
@@ -68,9 +72,9 @@ public static class AgentApp
             context.Response.Headers.CacheControl = "no-store";
             await next(context);
         });
-        MapApi(app, workspaces);
+        MapApi(app, workspaces, backups);
 
-        app.Logger.LogInformation("MacRunner agent on https port {Port}. Workspaces: {Root}", options.Port, workspaces.Root);
+        app.Logger.LogInformation("MacRunner agent on https port {Port}. Workspaces: {Root}. Backups: {Backups}", options.Port, workspaces.Root, backups.Root);
         app.Logger.LogInformation("Agent fingerprint (give this to the PC): {Fingerprint}", Fingerprints.Of(certificate));
         if (access.Read().Count == 0) app.Logger.LogWarning("No computer is allowed yet. Run: MacRunner.Agent allow <fingerprint> <name>");
         return app;
@@ -79,7 +83,7 @@ public static class AgentApp
     private static IResult Ok<T>(T data) => Results.Json(new ApiResponse<T>(true, data), RunnerJson.Options);
     private static IResult Fail(int status, string error) => Results.Json(new ApiResponse<object>(false, null, error), RunnerJson.Options, statusCode: status);
 
-    private static void MapApi(WebApplication app, Workspaces workspaces)
+    private static void MapApi(WebApplication app, Workspaces workspaces, Backups backups)
     {
         var api = app.MapGroup("/api");
         api.AddEndpointFilter(async (context, next) =>
@@ -94,8 +98,19 @@ public static class AgentApp
         {
             var key = keys.Read();
             return Ok(new AgentInfo(Environment.MachineName, RuntimeInformation.OSDescription + " " + RuntimeInformation.OSArchitecture,
-                workspaces.Root, typeof(AgentApp).Assembly.GetName().Version?.ToString() ?? "", key?.KeyId, key?.IssuerId));
+                workspaces.Root, typeof(AgentApp).Assembly.GetName().Version?.ToString() ?? "", key?.KeyId, key?.IssuerId, backups.Root));
         });
+
+        api.MapPut("/backups/{name}", async (string name, HttpContext context, CancellationToken cancel) =>
+        {
+            var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (limit is { IsReadOnly: false }) limit.MaxRequestBodySize = MaxBackupBytes;
+            var saved = await backups.SaveAsync(name, context.Request.Body, cancel);
+            app.Logger.LogInformation("Backup {Name} {Version} saved: {Bytes} bytes", saved.Name, saved.Version, saved.Bytes);
+            return Ok(saved);
+        });
+        api.MapGet("/backups", () => Ok(backups.List()));
+        api.MapGet("/backups/{name}/{version}", (string name, string version) => Results.File(backups.Find(name, version), "application/zip"));
 
         api.MapPost("/appstoreconnect", async (AppStoreConnectRequest request, AppStoreConnectApi appStoreConnect, CancellationToken cancel) =>
             Ok(await appStoreConnect.SendAsync(request, cancel)));

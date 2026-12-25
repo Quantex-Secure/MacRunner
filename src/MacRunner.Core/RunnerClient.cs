@@ -13,6 +13,8 @@ namespace MacRunner.Core;
 public sealed class RunnerClient : IDisposable
 {
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(30);
+    // A backup holds a project's whole history and may take far longer to send than a working copy.
+    private static readonly TimeSpan BackupTimeout = TimeSpan.FromHours(12);
     private readonly HttpClient _http;
     private readonly string _clientFingerprint;
 
@@ -34,7 +36,8 @@ public sealed class RunnerClient : IDisposable
                     certificate is not null && Fingerprints.Of(new X509Certificate2(certificate)) == pinned,
             },
         };
-        _http = new HttpClient(handler) { BaseAddress = agent, Timeout = Timeout };
+        // Each call sets its own limit, because a backup needs a much longer one than a command.
+        _http = new HttpClient(handler) { BaseAddress = agent, Timeout = System.Threading.Timeout.InfiniteTimeSpan };
     }
 
     public Task<AgentInfo> InfoAsync(CancellationToken cancel = default) => GetAsync<AgentInfo>("api/info", cancel);
@@ -84,13 +87,72 @@ public sealed class RunnerClient : IDisposable
     }
 
     /// <summary>Brings a workspace (or a folder inside it) back, overwriting local files of the same name.</summary>
-    public async Task<int> PullAsync(string workspace, string? subfolder, string localFolder, CancellationToken cancel = default)
+    public Task<int> PullAsync(string workspace, string? subfolder, string localFolder, CancellationToken cancel = default) =>
+        DownloadAsync($"api/workspaces/{Uri.EscapeDataString(workspace)}/files?path={Uri.EscapeDataString(subfolder ?? "")}", localFolder, cancel);
+
+    /// <summary>
+    /// Sends a whole local project folder to the agent to be kept as a dated copy. Version-control data goes too;
+    /// folders a build brings back are left out unless <paramref name="everything"/> is set.
+    /// </summary>
+    /// <returns>The copy as the agent stored it, how many files it holds, and the folders that were left out.</returns>
+    public async Task<BackupResult> BackupAsync(string localFolder, string name, bool everything, CancellationToken cancel = default)
     {
-        string path = $"api/workspaces/{Uri.EscapeDataString(workspace)}/files?path={Uri.EscapeDataString(subfolder ?? "")}";
         string temp = Path.GetTempFileName();
         try
         {
-            using (var response = await CallAsync(new HttpRequestMessage(HttpMethod.Get, path), cancel))
+            int files;
+            var leftOut = new List<string>();
+            await using (var file = File.Create(temp)) files = FolderZip.Create(localFolder, file, everything ? FolderZip.NoFolders : FolderZip.RebuiltFolders, leftOut);
+            if (files == 0) throw new InvalidRequestException("There is nothing to back up in " + localFolder + ".");
+            await using var upload = File.OpenRead(temp);
+            var content = new StreamContent(upload);
+            content.Headers.ContentType = new("application/zip");
+            var saved = await SendAsync<BackupView>(HttpMethod.Put, $"api/backups/{Uri.EscapeDataString(name)}", content, cancel, BackupTimeout);
+            return new BackupResult(saved, files, leftOut);
+        }
+        finally { File.Delete(temp); }
+    }
+
+    public Task<IReadOnlyList<BackupView>> BackupsAsync(CancellationToken cancel = default) => GetAsync<IReadOnlyList<BackupView>>("api/backups", cancel);
+
+    /// <summary>
+    /// Unpacks a backup into a local folder that is empty or does not exist yet, so a restore can never overwrite
+    /// newer work. No version means the newest copy.
+    /// </summary>
+    public async Task<int> RestoreAsync(string name, string? version, string localFolder, CancellationToken cancel = default)
+    {
+        string target = Path.TrimEndingDirectorySeparator(Path.GetFullPath(localFolder));
+        RequireEmpty(target);
+        string wanted = string.IsNullOrWhiteSpace(version) ? "latest" : version;
+        // Unpacked beside the target and moved in whole, so a restore that fails part-way leaves nothing behind.
+        string unpacked = target + ".restoring-" + Guid.NewGuid().ToString("N")[..8];
+        try
+        {
+            int files = await DownloadAsync($"api/backups/{Uri.EscapeDataString(name)}/{Uri.EscapeDataString(wanted)}", unpacked, cancel, BackupTimeout);
+            RequireEmpty(target);
+            if (Directory.Exists(target)) Directory.Delete(target);
+            Directory.Move(unpacked, target);
+            return files;
+        }
+        finally
+        {
+            if (Directory.Exists(unpacked)) Directory.Delete(unpacked, recursive: true);
+        }
+    }
+
+    private static void RequireEmpty(string folder)
+    {
+        if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any())
+            throw new InvalidRequestException("The folder " + folder + " is not empty. Restore into a new or empty folder, then move what is needed.");
+    }
+
+    /// <summary>Fetches a zip from the agent and unpacks it into the local folder.</summary>
+    private async Task<int> DownloadAsync(string path, string localFolder, CancellationToken cancel, TimeSpan? limit = null)
+    {
+        string temp = Path.GetTempFileName();
+        try
+        {
+            using (var response = await CallAsync(new HttpRequestMessage(HttpMethod.Get, path), cancel, limit))
             {
                 if (!response.IsSuccessStatusCode) throw await FailureAsync(response, cancel);
                 await using var file = File.Create(temp);
@@ -104,25 +166,28 @@ public sealed class RunnerClient : IDisposable
 
     private Task<T> GetAsync<T>(string path, CancellationToken cancel) => SendAsync<T>(HttpMethod.Get, path, null, cancel);
 
-    private async Task<T> SendAsync<T>(HttpMethod method, string path, HttpContent? content, CancellationToken cancel)
+    private async Task<T> SendAsync<T>(HttpMethod method, string path, HttpContent? content, CancellationToken cancel, TimeSpan? limit = null)
     {
-        using var response = await CallAsync(new HttpRequestMessage(method, path) { Content = content }, cancel);
+        using var response = await CallAsync(new HttpRequestMessage(method, path) { Content = content }, cancel, limit);
         if (!response.IsSuccessStatusCode) throw await FailureAsync(response, cancel);
         var body = await response.Content.ReadFromJsonAsync<ApiResponse<T>>(RunnerJson.Options, cancel);
         if (body is not { Success: true } || body.Data is null) throw new RunnerException(body?.Error ?? "The agent sent an empty answer.");
         return body.Data;
     }
 
-    private async Task<HttpResponseMessage> CallAsync(HttpRequestMessage request, CancellationToken cancel)
+    /// <param name="limit">How long the agent may take to start answering; <see cref="Timeout"/> when not given.</param>
+    private async Task<HttpResponseMessage> CallAsync(HttpRequestMessage request, CancellationToken cancel, TimeSpan? limit = null)
     {
-        try { return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancel); }
+        using var timed = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        timed.CancelAfter(limit ?? Timeout);
+        try { return await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timed.Token); }
         catch (HttpRequestException e) when (e.InnerException is AuthenticationException)
         {
             throw new RunnerException("The agent's certificate does not match the pinned fingerprint, or it refused this computer's certificate ("
                 + _clientFingerprint + ").", e);
         }
         catch (HttpRequestException e) { throw new RunnerException("The agent at " + _http.BaseAddress + " could not be reached: " + e.Message, e); }
-        catch (TaskCanceledException e) when (!cancel.IsCancellationRequested) { throw new RunnerException("The agent did not answer in time.", e); }
+        catch (OperationCanceledException e) when (!cancel.IsCancellationRequested) { throw new RunnerException("The agent did not answer in time.", e); }
     }
 
     private async Task<RunnerException> FailureAsync(HttpResponseMessage response, CancellationToken cancel)
@@ -133,6 +198,8 @@ public sealed class RunnerClient : IDisposable
 
         if (response.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized)
             return new RunnerException("The agent does not allow this computer. On the agent run: MacRunner.Agent allow " + _clientFingerprint + " <name>");
+        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed && error is null)
+            return new RunnerException("The agent on the host does not know this request. It is an older version and must be updated first.");
         return new RunnerException(error ?? $"The agent answered {(int)response.StatusCode}.");
     }
 
