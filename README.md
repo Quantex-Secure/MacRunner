@@ -27,6 +27,9 @@ It has two parts.
 | `xcode_test` | Run a scheme's tests on a named simulator |
 | `xcode_issues` | Only the errors, warnings and final result of a build or test job |
 | `asc_request` | Call the App Store Connect API, signed on the host with the key kept there |
+| `backup_folder` | Save a whole local project on the host as a dated backup copy |
+| `list_backups` | Which backups the host keeps, with version, date and size |
+| `restore_backup` | Unpack a backup into a new or empty local folder |
 
 Claude Code does not need to be running on the Mac. Only `delegate_task` uses it, and that tool is optional.
 
@@ -34,15 +37,42 @@ Folders named `.git`, `bin`, `obj`, `build`, `DerivedData`, `node_modules`, `Pod
 `xcuserdata`, `.vs` and `.idea` are never copied in either direction. Copies overwrite files of the same name and
 never delete on the receiving side, except a push with `clean` set, which empties the workspace first.
 
+## Backups
+
+`backup_folder` is for projects that are not being worked on: it keeps a dated copy of the whole folder on another
+machine. It differs from `push_folder` in three ways.
+
+- It includes `.git` and everything else, leaving out only what a build or a package restore brings back: `bin`,
+  `obj`, `node_modules`, `DerivedData`, `.build`, `Pods` and `.vs`. Set `everything` to leave nothing out.
+- Each backup is a new copy, stored as one zip under `<backup root>/<name>/<yyyyMMdd-HHmmss>.zip` (the time is UTC).
+  It never touches a workspace.
+- The host keeps the newest 5 copies of each project and deletes older ones. Change `Agent:BackupsKept` in
+  `~/MacRunner/appsettings.json`; 0 keeps them all.
+
+The backup root is a folder beside the workspace root with `-backups` added to its name, so it is on the same disk
+as the workspaces; `Agent:BackupRoot` moves it. `restore_backup` only unpacks into a folder that is empty or does
+not exist yet, so it cannot overwrite newer work.
+
+Any machine that runs the agent can hold backups, including a Windows or Linux one: install the agent there and
+register it with `add-host` under another name.
+
 ## Set up
+
+There are two packages, one for each side. `deploy\build-packages.ps1` makes both in `publish\packages`.
+
+| Package | Install it on |
+|---|---|
+| `macrunner-agent-mac.zip` | the Mac (macOS, Apple Silicon or Intel) |
+| `macrunner-mcp-windows.zip` | the PC (64-bit Windows) |
+
+Neither computer needs .NET.
 
 ### 1. Install the agent on the Mac
 
-Check the processor with `uname -m`: `arm64` needs the `agent-osx-arm64` build, `x86_64` needs `agent-osx-x64`.
-Copy that folder to the Mac, then in Terminal:
+Copy `macrunner-agent-mac.zip` to the Mac and unzip it, then in Terminal:
 
 ```bash
-cd <the copied folder>
+cd <the unzipped folder>
 bash install-agent.sh
 ```
 
@@ -53,10 +83,23 @@ macOS may ask whether to allow incoming connections for MacRunner.Agent: allow i
 
 The agent runs only while that user is logged in, because Xcode signing and Claude Code need the login session.
 
-### 2. Register the Mac on the PC
+### 2. Install the MCP server on the PC
+
+Unzip `macrunner-mcp-windows.zip`, then in PowerShell in that folder:
 
 ```powershell
-.\MacRunner.Mcp.exe add-host mac https://<mac address>:7444 <agent fingerprint>
+powershell -ExecutionPolicy Bypass -File .\install-mcp.ps1
+```
+
+It installs to `%USERPROFILE%\MacRunner` and adds the server to Claude Code, replacing an earlier `macrunner` entry.
+`-NoRegister` leaves Claude Code's settings alone and `-Uninstall` removes it again.
+
+### 3. Connect the two
+
+On the PC, with the fingerprint the Mac printed:
+
+```powershell
+& "$env:USERPROFILE\MacRunner\MacRunner.Mcp.exe" add-host mac https://<mac address>:7444 <agent fingerprint>
 ```
 
 It prints the command to run on the Mac, which allows this PC:
@@ -65,13 +108,7 @@ It prints the command to run on the Mac, which allows this PC:
 ~/MacRunner/MacRunner.Agent allow <pc fingerprint> <pc name>
 ```
 
-### 3. Add the MCP server to Claude Code
-
-```powershell
-claude mcp add --scope user macrunner -- "C:\MacRunner\MacRunner.Mcp.exe"
-```
-
-New sessions then have the tools. Ask Claude to "list hosts" to check.
+New Claude Code sessions then have the tools. Ask Claude to "list hosts" to check.
 
 ### 4. Optional: store an App Store Connect API key on the Mac
 
@@ -100,8 +137,8 @@ Claude then has two ways to use it:
 also re-signs the binary, so macOS asks again for access to the external drive and to Downloads; commands hang
 with no output until someone clicks Allow on the Mac.
 
-To upgrade the MCP server while sessions are open, publish to a new folder (the running `.exe` is locked) and
-point `claude mcp add` at it.
+To upgrade either side, run its installer again from the new package. The PC's can run while sessions are open: they
+keep the old copy until they end.
 
 ## Security
 
@@ -134,8 +171,7 @@ Remove a computer with `MacRunner.Agent remove <fingerprint>`; it takes effect a
 ```powershell
 dotnet build
 dotnet test
-dotnet publish src\MacRunner.Agent -c Release -r osx-arm64 --self-contained -p:PublishSingleFile=true -o publish\agent-osx-arm64
-dotnet publish src\MacRunner.Mcp -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -o publish\mcp
+.\deploy\build-packages.ps1
 ```
 
 The tests start the real agent on a loopback port with throwaway certificates. They run on Windows; the agent has

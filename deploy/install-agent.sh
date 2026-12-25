@@ -24,8 +24,14 @@ if [ "${1:-}" = "--uninstall" ]; then
     exit 0
 fi
 
-if [ ! -f "$SOURCE/MacRunner.Agent" ]; then
-    echo "MacRunner.Agent was not found in $SOURCE." >&2
+# The package holds a build for each kind of Mac; a folder published by hand holds just the one.
+ARCH="$(uname -m)"
+# A Terminal running under Rosetta says x86_64 on Apple Silicon.
+if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = 1 ]; then ARCH=arm64; fi
+BINARY="$SOURCE/MacRunner.Agent-$ARCH"
+if [ ! -f "$BINARY" ]; then BINARY="$SOURCE/MacRunner.Agent"; fi
+if [ ! -f "$BINARY" ]; then
+    echo "No MacRunner.Agent for this Mac ($ARCH) was found in $SOURCE." >&2
     exit 1
 fi
 
@@ -38,7 +44,8 @@ esac
 
 mkdir -p "$INSTALL" "$LOGS" "$ROOT" "$HOME/Library/LaunchAgents"
 mkdir -p "$DATA" && chmod 700 "$DATA"
-if [ "$SOURCE" != "$INSTALL" ]; then cp -f "$SOURCE"/MacRunner.Agent "$SOURCE"/*.sh "$INSTALL"/; fi
+if [ "$BINARY" != "$INSTALL/MacRunner.Agent" ]; then cp -f "$BINARY" "$INSTALL/MacRunner.Agent"; fi
+if [ "$SOURCE" != "$INSTALL" ]; then cp -f "$SOURCE"/*.sh "$INSTALL"/; fi
 chmod +x "$INSTALL/MacRunner.Agent"
 xattr -dr com.apple.quarantine "$INSTALL" 2>/dev/null || true
 # The binary is built on another machine and arrives unsigned; Apple Silicon will not run it without a signature.
