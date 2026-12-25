@@ -1,0 +1,37 @@
+MacRunner License
+
+Copyright (c) 2026 Quantex Secure. All rights reserved.
+
+This is proprietary software. It is not open source. "The Software" means the
+MacRunner source code, documentation and released packages.
+
+1. What you may do. You may download official releases of the Software, install
+   them and run them, unmodified, for your own personal or internal business
+   use. You may view the source code to evaluate the Software.
+
+2. What you may not do. Without prior written permission from Quantex Secure,
+   you may not:
+   a. modify, adapt, translate or create derivative works of the Software;
+   b. redistribute, publish, sell, rent, lend or sublicense the Software, or
+      offer it to others as a service, in whole or in part;
+   c. copy any part of its source code into other software; or
+   d. remove or change this license or any copyright notice.
+   Changing the Software's own settings and configuration files is not a
+   modification.
+
+3. Exceptions. These limits do not apply where the law does not allow them to be
+   imposed, or to the extent the terms of the service hosting the Software grant
+   its users rights such as viewing and forking.
+
+4. Third-party components. The Software includes components owned by others,
+   such as the .NET runtime. Those stay under their own licenses.
+
+5. Ownership and termination. The Software is licensed, not sold. All rights not
+   granted here are reserved. This license ends automatically if you break its
+   terms, and you must then stop using the Software and delete your copies.
+
+6. No warranty. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+   EXPRESS OR IMPLIED, INCLUDING THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+   PARTICULAR PURPOSE AND NONINFRINGEMENT. TO THE EXTENT THE LAW ALLOWS, QUANTEX
+   SECURE IS NOT LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM
+   THE SOFTWARE OR ITS USE.

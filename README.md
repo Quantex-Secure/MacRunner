@@ -197,3 +197,8 @@ dotnet test
 
 The tests start the real agent on a loopback port with throwaway certificates. They run on Windows; the agent has
 not been exercised by them on macOS.
+
+## License
+
+Proprietary, all rights reserved. You may install and run the official releases unmodified. Modifying or
+redistributing MacRunner is not allowed; see [LICENSE](LICENSE).
