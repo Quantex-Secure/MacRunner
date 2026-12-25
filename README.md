@@ -110,6 +110,27 @@ It prints the command to run on the Mac, which allows this PC:
 
 New Claude Code sessions then have the tools. Ask Claude to "list hosts" to check.
 
+### More than one Mac
+
+Do steps 1 and 3 for each extra Mac; the PC side is installed once. Give every Mac its own name in `add-host`:
+
+```powershell
+& "$env:USERPROFILE\MacRunner\MacRunner.Mcp.exe" add-host macbook https://<mac address>:7444 <agent fingerprint>
+```
+
+Then run the `allow` command it prints on that Mac. Sessions that are already open see the new Mac without a restart.
+
+- **Name the Mac you want.** With one Mac saved, Claude can leave the name out; with more, every request has to name
+  one, so say "build this on macbook". Work is not shared out between Macs.
+- **Names are unique.** `add-host` with a name already in use replaces that entry. Do that when a Mac's address
+  changes, or reserve its address in the router so it does not.
+- **Each Mac is separate.** Workspaces, jobs, backups and the App Store Connect key stay on the Mac they were set up
+  on. Push the project to each Mac that should build it, and do step 4 on each one that needs the key.
+- **Each PC is paired separately.** With more than one PC, do step 3 for every PC and Mac pair.
+
+`MacRunner.Mcp.exe hosts` lists the saved Macs and `remove-host <name>` forgets one. That only changes the PC: to stop
+a Mac accepting the PC, also run `~/MacRunner/MacRunner.Agent remove <pc fingerprint>` on that Mac.
+
 ### 4. Optional: store an App Store Connect API key on the Mac
 
 Create a key in App Store Connect (Users and Access, Integrations, App Store Connect API) with the lowest role
