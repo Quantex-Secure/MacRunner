@@ -36,7 +36,11 @@ if [ ! -f "$BINARY" ]; then
 fi
 
 DEFAULT_ROOT="$DATA/workspaces"
-if [ -d "/Volumes/External" ]; then DEFAULT_ROOT="/Volumes/External/MacRunner"; fi
+# An upgrade keeps the workspace folder the installed agent already uses.
+if [ -f "$INSTALL/appsettings.json" ]; then
+    SAVED_ROOT="$(sed -n 's/.*"WorkspaceRoot": *"\([^"]*\)".*/\1/p' "$INSTALL/appsettings.json" | head -n 1)"
+    if [ -n "$SAVED_ROOT" ]; then DEFAULT_ROOT="$SAVED_ROOT"; fi
+fi
 ROOT="${1:-$DEFAULT_ROOT}"
 case "$ROOT" in
     *\"*|*\\*) echo "The workspace root must not contain quotes or backslashes." >&2; exit 1 ;;

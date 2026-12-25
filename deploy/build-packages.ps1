@@ -33,10 +33,12 @@ if ([IO.File]::ReadAllText($macScript).Contains("`r")) { throw 'install-agent.sh
 New-Package 'macrunner-mcp-windows' @{
     'MacRunner.Mcp.exe' = Join-Path (Publish-Project 'MacRunner.Mcp' 'win-x64') 'MacRunner.Mcp.exe'
     'install-mcp.ps1'   = Join-Path $PSScriptRoot 'install-mcp.ps1'
+    'LICENSE.txt'       = Join-Path $root 'LICENSE'
 }
 New-Package 'macrunner-agent-mac' @{
     # Named after what "uname -m" prints on each kind of Mac.
     'MacRunner.Agent-arm64'  = Join-Path (Publish-Project 'MacRunner.Agent' 'osx-arm64') 'MacRunner.Agent'
     'MacRunner.Agent-x86_64' = Join-Path (Publish-Project 'MacRunner.Agent' 'osx-x64') 'MacRunner.Agent'
     'install-agent.sh'       = $macScript
+    'LICENSE.txt'            = Join-Path $root 'LICENSE'
 }

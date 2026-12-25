@@ -77,8 +77,9 @@ bash install-agent.sh
 ```
 
 The script installs to `~/MacRunner`, signs the binary locally (it is built on Windows and arrives unsigned),
-registers a login service and prints the **agent fingerprint**. It takes an optional workspace folder; without
-one it uses `/Volumes/External/MacRunner` when that volume exists, otherwise `~/.macrunner/workspaces`.
+registers a login service and prints the **agent fingerprint**. It takes an optional workspace folder, such as
+one on an external drive; without one an upgrade keeps the folder already in use and a first install uses
+`~/.macrunner/workspaces`.
 macOS may ask whether to allow incoming connections for MacRunner.Agent: allow it.
 
 The agent runs only while that user is logged in, because Xcode signing and Claude Code need the login session.
